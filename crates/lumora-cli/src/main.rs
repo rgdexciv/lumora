@@ -8,12 +8,12 @@
 use lumora_core::Scene;
 use lumora_lang::{eval_script, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
 fn print_help() {
     println!(
-        "lumora 0.4.2 — ultra-fast, headless, watertight, LLM-native 3D modeling engine\n\
+        "lumora {ver} — ultra-fast, headless, watertight, LLM-native 3D modeling engine\n\
          \n\
          USAGE:\n\
            lumora eval [--dialect pipe|compact] [--strict|--no-strict] [--json] [--out path.(glb|obj|stl|3mf|step|blend)] [--render preview.png] [--draw blueprint.svg] [file|-]\n\
@@ -23,11 +23,12 @@ fn print_help() {
            lumora --help\n\
          \n\
          Reads modeling commands from file or stdin, runs automatic topological invariant checks,\n\
-         emits compact spatial/topological diagnostics to stdout, and exports deterministically."
+         emits compact spatial/topological diagnostics to stdout, and exports deterministically.",
+        ver = env!("CARGO_PKG_VERSION")
     );
 }
 
-fn export_with_blend_bridge(scene: &Scene, out: &PathBuf) -> Result<(), String> {
+fn export_with_blend_bridge(scene: &Scene, out: &Path) -> Result<(), String> {
     let ext = out
         .extension()
         .and_then(|s| s.to_str())
@@ -71,7 +72,7 @@ fn main() {
 
     match args[0].as_str() {
         "version" | "--version" | "-V" => {
-            println!("lumora 0.4.2");
+            println!("lumora {}", env!("CARGO_PKG_VERSION"));
             return;
         }
         "spec" => {
@@ -188,7 +189,10 @@ fn main() {
                     eprintln!("ERR: --size requires pixel integer");
                     process::exit(2);
                 }
-                render_size = args[i + 1].parse().unwrap_or(512);
+                render_size = args[i + 1].parse().unwrap_or_else(|_| {
+                    eprintln!("ERR: --size requires pixel integer, got '{}'", args[i + 1]);
+                    process::exit(2);
+                });
                 i += 2;
             }
             "--strict" => {
@@ -207,11 +211,26 @@ fn main() {
                 export_scene = true;
                 i += 1;
             }
+            // A lone `-` means stdin; anything else starting with `-` is a mistyped flag, not a file.
+            arg if arg.starts_with('-') && arg != "-" => {
+                eprintln!("ERR: unknown option '{arg}'. Run `lumora --help`.");
+                process::exit(2);
+            }
             arg => {
                 in_file = Some(arg.to_string());
                 i += 1;
             }
         }
+    }
+
+    // `render` and `draw` exist only to write a file; without `--out` they would do nothing.
+    if is_render_cmd && render_path.is_none() {
+        eprintln!("ERR: render requires --out preview.png");
+        process::exit(2);
+    }
+    if is_draw_cmd && draw_path.is_none() {
+        eprintln!("ERR: draw requires --out blueprint.svg");
+        process::exit(2);
     }
 
     let src = match in_file.as_deref() {

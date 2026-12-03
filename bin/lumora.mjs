@@ -7,9 +7,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { performance } from "node:perf_hooks";
+import { createRequire } from "node:module";
 import { loadLumora } from "../lib/index.mjs";
 
-const VERSION = "0.4.2";
+const { version: VERSION } = createRequire(import.meta.url)("../package.json");
 
 function printHelp() {
   process.stdout.write(
@@ -80,31 +81,46 @@ async function main() {
   let renderSize = 512;
   let inFile = null;
 
+  // Usage errors exit with status 2, matching the native binary.
+  const usage = (msg) => {
+    process.stderr.write(`ERR: ${msg}\n`);
+    process.exit(2);
+  };
   for (let i = 1; i < args.length; i++) {
     const a = args[i];
+    // A flag that takes a value must be followed by one; silently ignoring it hides typos.
+    const value = (what) => (i + 1 < args.length ? args[++i] : usage(`${a} requires ${what}`));
     if (a === "--dialect" || a === "-d") {
-      dialect = args[++i];
+      dialect = value("value (pipe|compact)");
+      if (dialect !== "pipe" && dialect !== "compact") usage(`unknown dialect '${dialect}' (use 'pipe' or 'compact')`);
     } else if (a === "--out" || a === "-o") {
-      const p = args[++i];
+      const p = value("path");
       if (cmd === "render") renderPath = p;
       else if (cmd === "draw") drawPath = p;
       else outPath = p;
     } else if (a === "--render") {
-      renderPath = args[++i];
+      renderPath = value("PNG path");
     } else if (a === "--draw") {
-      drawPath = args[++i];
+      drawPath = value("SVG path");
     } else if (a === "--size") {
-      renderSize = Number.parseInt(args[++i], 10) || 512;
+      const raw = value("pixel integer");
+      renderSize = Number.parseInt(raw, 10);
+      if (!Number.isInteger(renderSize) || renderSize <= 0) usage(`--size requires pixel integer, got '${raw}'`);
     } else if (a === "--strict") {
       strict = true;
     } else if (a === "--no-strict") {
       strict = false;
     } else if (a === "--json") {
       asJson = true;
+    } else if (a.startsWith("-") && a !== "-") {
+      usage(`unknown option '${a}'. Run 'lumora-3d --help'.`);
     } else {
       inFile = a;
     }
   }
+  // `render` and `draw` exist only to write a file; without --out they would do nothing.
+  if (cmd === "render" && !renderPath) usage("render requires --out preview.png");
+  if (cmd === "draw" && !drawPath) usage("draw requires --out blueprint.svg");
 
   const src = !inFile || inFile === "-" ? await readStdin() : await readFile(inFile, "utf-8");
   const session = engine.createSession();

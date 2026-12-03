@@ -750,13 +750,15 @@ pub fn render_blueprint_svg_string(mesh: &PolyMesh, title: &str) -> Result<Strin
     // ISO Engineering Title Block
     let wt_str = if inv.watertight && inv.non_manifold_edges == 0 { "WATERTIGHT (NM=0)" } else { "NON-MANIFOLD" };
     let esc_title = title.replace('&', "&amp;").replace('<', "&lt;");
+    let ver_major = env!("CARGO_PKG_VERSION_MAJOR");
+    let ver_minor = env!("CARGO_PKG_VERSION_MINOR");
     svg.push_str(&format!(
         r##"<g font-family="ui-monospace, Menlo, monospace">
 <rect x="615" y="795" width="555" height="75" fill="#ffffff" stroke="#1e293b" stroke-width="1.5"/>
 <line x1="615" y1="825" x2="1170" y2="825" stroke="#1e293b" stroke-width="1"/>
 <line x1="900" y1="825" x2="900" y2="870" stroke="#1e293b" stroke-width="1"/>
 <text x="628" y="815" font-size="14" font-weight="700" fill="#0f172a">PART: {esc_title}</text>
-<text x="1158" y="815" text-anchor="end" font-size="12" font-weight="700" fill="#2563eb">LUMORA v0.4 CAD</text>
+<text x="1158" y="815" text-anchor="end" font-size="12" font-weight="700" fill="#2563eb">LUMORA v{ver_major}.{ver_minor} CAD</text>
 <text x="628" y="844" font-size="11" fill="#334155">SIZE: {:.3} x {:.3} x {:.3} m</text>
 <text x="628" y="861" font-size="11" fill="#334155">VOL:  {:.4} m^3  |  GENUS: {}</text>
 <text x="912" y="844" font-size="11" fill="#334155">MESH: V={} F={}</text>

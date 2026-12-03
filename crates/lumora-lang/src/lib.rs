@@ -45,7 +45,9 @@ pub fn eval_script(scene: &mut Scene, dialect: Dialect, src: &str) -> Result<Obs
     };
     scene.take_notes();
     scene.take_warnings();
-    scene.push_undo();
+    // The mark holds the complete pre-eval state. Popping the undo stack is not enough to roll back:
+    // a script may itself call `undo()` or `rollback()` and shift the stack before it fails.
+    let mark = scene.begin_tx();
     let res = match dialect {
         Dialect::Pipe => pipeline::eval_pipe(scene, src),
         Dialect::Compact => compact::eval_compact(scene, src),
@@ -59,7 +61,7 @@ pub fn eval_script(scene: &mut Scene, dialect: Dialect, src: &str) -> Result<Obs
             Ok(scene.observe(ms, Some(&prev)))
         }
         Err(err) => {
-            let _ = scene.undo();
+            scene.abort_tx(mark);
             Err(err)
         }
     }

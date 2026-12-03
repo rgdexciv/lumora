@@ -28,6 +28,6 @@ pub mod uv;
 
 pub use invariants::MeshInvariants;
 pub use mesh::{Face, LineageId, Material, PolyMesh};
-pub use scene::{Observation, Scene, SceneError};
+pub use scene::{Observation, Scene, SceneError, TxMark};
 pub use selector::{EdgeSelector, FaceSelector};
 pub use spatial::{ClearanceReport, SectionReport};

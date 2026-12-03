@@ -65,7 +65,9 @@ pub extern "C" fn lumora_alloc(len: usize) -> *mut u8 {
 }
 
 #[no_mangle]
-pub extern "C" fn lumora_dealloc(ptr: *mut u8, len: usize) {
+/// # Safety
+/// `ptr` must come from `lumora_alloc(len)` with the same `len`, and must not be used afterwards.
+pub unsafe extern "C" fn lumora_dealloc(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
         unsafe {
             let _ = Vec::from_raw_parts(ptr, 0, len.max(1));
@@ -122,7 +124,9 @@ pub extern "C" fn lumora_session_free(id: u32) {
 /// Evaluate script in session; sets result buffer to JSON Observation (or error string).
 /// dialect: 0 = pipe, 1 = compact.
 #[no_mangle]
-pub extern "C" fn lumora_session_eval(
+/// # Safety
+/// Every pointer/length pair must describe a live buffer obtained from `lumora_alloc` (or have length 0).
+pub unsafe extern "C" fn lumora_session_eval(
     id: u32,
     code_ptr: *const u8,
     code_len: usize,
@@ -168,7 +172,9 @@ pub extern "C" fn lumora_session_inspect(id: u32) -> u32 {
 
 /// Transactional control: action = checkpoint|rollback|undo|reset.
 #[no_mangle]
-pub extern "C" fn lumora_session_tx(
+/// # Safety
+/// Every pointer/length pair must describe a live buffer obtained from `lumora_alloc` (or have length 0).
+pub unsafe extern "C" fn lumora_session_tx(
     id: u32,
     action_ptr: *const u8,
     action_len: usize,
@@ -218,7 +224,9 @@ pub extern "C" fn lumora_session_tx(
 /// Export mesh bytes for format (`glb`, `obj`, `stl`, `3mf`, `step`, `stp`, `svg`, `png`).
 /// `part_len == 0` exports the default merged/latest part.
 #[no_mangle]
-pub extern "C" fn lumora_session_export(
+/// # Safety
+/// Every pointer/length pair must describe a live buffer obtained from `lumora_alloc` (or have length 0).
+pub unsafe extern "C" fn lumora_session_export(
     id: u32,
     ext_ptr: *const u8,
     ext_len: usize,
@@ -265,7 +273,9 @@ pub extern "C" fn lumora_session_export(
 
 /// Return JSON invariants for the current (or named) part — useful for MCP `export` summaries.
 #[no_mangle]
-pub extern "C" fn lumora_session_invariants(id: u32, part_ptr: *const u8, part_len: usize) -> u32 {
+/// # Safety
+/// Every pointer/length pair must describe a live buffer obtained from `lumora_alloc` (or have length 0).
+pub unsafe extern "C" fn lumora_session_invariants(id: u32, part_ptr: *const u8, part_len: usize) -> u32 {
     let part_opt = match unsafe { read_utf8(part_ptr, part_len) } {
         Ok(s) if !s.is_empty() => Some(s),
         Ok(_) => None,

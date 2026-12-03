@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, statSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -8,6 +8,7 @@ import { loadLumora, evalPipe, exportMesh, renderPng, drawSvg, getSpec } from ".
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
+const PKG = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8"));
 const tmp = mkdtempSync(join(tmpdir(), "lumora-npm-test-"));
 
 try {
@@ -52,7 +53,7 @@ section(flange, 0.0)
   // 2. CLI bin/lumora.mjs
   const cli = join(ROOT, "bin", "lumora.mjs");
   const ver = execFileSync(process.execPath, [cli, "--version"], { encoding: "utf-8" }).trim();
-  assert.ok(ver.startsWith("lumora 0.4"), ver);
+  assert.equal(ver, `lumora ${PKG.version}`);
 
   const cliGlb = join(tmp, "cli.glb");
   const cliPng = join(tmp, "cli.png");
@@ -64,11 +65,24 @@ section(flange, 0.0)
   );
   assert.ok(cliOut.includes("WT=ok") && cliOut.includes("NM=0"), cliOut);
   assert.ok(statSync(cliGlb).size > 500 && statSync(cliPng).size > 1000 && statSync(cliSvg).size > 500);
-  console.log("PASS 2/4: CLI bin/lumora.mjs (eval --strict + .glb/.png/.svg)");
+  // Usage errors: exit status 2 with a message, never a silent no-op.
+  for (const [argv, needle] of [
+    [["render"], "render requires --out"],
+    [["draw"], "draw requires --out"],
+    [["eval", "--out"], "--out requires"],
+    [["eval", "--bogus"], "unknown option"],
+    [["eval", "--dialect", "klingon"], "unknown dialect"],
+  ]) {
+    const r = spawnSync(process.execPath, [cli, ...argv], { input: flangeCode, encoding: "utf-8" });
+    assert.equal(r.status, 2, `${argv.join(" ")} -> status ${r.status}: ${r.stderr}`);
+    assert.ok(r.stderr.includes(needle), `${argv.join(" ")} -> ${r.stderr}`);
+  }
+  console.log("PASS 2/4: CLI bin/lumora.mjs (eval --strict + .glb/.png/.svg + usage errors)");
 
   // 3. Test every recipe inside SKILL.md via npm WASM CLI
   const skillMd = readFileSync(join(ROOT, "SKILL.md"), "utf-8");
-  const recipes = [...skillMd.matchAll(/```lumora\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+  // `\r?\n`: a Windows checkout with autocrlf has CRLF line endings, which `\n` alone never matched.
+  const recipes = [...skillMd.matchAll(/```lumora\r?\n([\s\S]*?)\r?\n```/g)].map((m) => m[1]);
   assert.ok(recipes.length >= 4, "SKILL.md has >=4 recipes");
   for (let i = 0; i < recipes.length; i++) {
     const out = execFileSync(process.execPath, [cli, "eval", "--strict"], {
@@ -103,11 +117,13 @@ section(flange, 0.0)
       if (code !== 0) return reject(new Error(`MCP exited ${code}: ${err}`));
       resolve(out.trim().split("\n").map((l) => JSON.parse(l)));
     });
-    child.stdin.write(requests.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    // The trailing `null` line is valid JSON but not a request; the server must answer and survive.
+    child.stdin.write(requests.map((r) => JSON.stringify(r)).join("\n") + "\nnull\n");
     child.stdin.end();
   });
 
-  assert.equal(mcpResponses.length, 6);
+  assert.equal(mcpResponses.length, 7);
+  assert.equal(mcpResponses[6].error.code, -32600);
   assert.equal(mcpResponses[1].result.tools.length, 4);
   assert.equal(mcpResponses[2].result.isError, false);
   assert.ok(mcpResponses[2].result.content[0].text.includes("WT=ok"));

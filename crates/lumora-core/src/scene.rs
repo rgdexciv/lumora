@@ -37,6 +37,16 @@ struct SceneSnapshot {
     op_counter: u32,
 }
 
+/// Complete scene state captured by [`Scene::begin_tx`]. Hand it back to [`Scene::abort_tx`] to
+/// restore the scene exactly, whatever the transaction did to parts, undo history or checkpoints.
+#[derive(Debug, Clone)]
+pub struct TxMark {
+    state: SceneSnapshot,
+    last_modified: Option<String>,
+    snapshots: BTreeMap<String, SceneSnapshot>,
+    undo_stack: Vec<SceneSnapshot>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Observation {
     pub ok: bool,
@@ -194,6 +204,32 @@ impl Scene {
         if self.undo_stack.len() > 64 {
             self.undo_stack.remove(0);
         }
+    }
+
+    /// Start a transaction: capture the full scene state, then push an undo entry so a successful
+    /// transaction can be undone in one step. Snapshots share meshes through `Arc`, so this is cheap.
+    pub fn begin_tx(&mut self) -> TxMark {
+        let mark = TxMark {
+            state: SceneSnapshot {
+                parts: self.parts.clone(),
+                op_counter: self.op_counter,
+            },
+            last_modified: self.last_modified.clone(),
+            snapshots: self.snapshots.clone(),
+            undo_stack: self.undo_stack.clone(),
+        };
+        self.push_undo();
+        mark
+    }
+
+    /// Abort a transaction: restore parts, default export part, checkpoints and undo history to
+    /// exactly what they were when [`Scene::begin_tx`] returned `mark`.
+    pub fn abort_tx(&mut self, mark: TxMark) {
+        self.parts = mark.state.parts;
+        self.op_counter = mark.state.op_counter;
+        self.last_modified = mark.last_modified;
+        self.snapshots = mark.snapshots;
+        self.undo_stack = mark.undo_stack;
     }
 
     pub fn checkpoint(&mut self, name: &str) {

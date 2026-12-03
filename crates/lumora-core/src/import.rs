@@ -65,7 +65,8 @@ pub fn read_obj_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                 let vi = if raw_idx > 0 {
                     (raw_idx - 1) as usize
                 } else if raw_idx < 0 {
-                    let abs = (-raw_idx) as usize;
+                    // `unsigned_abs` cannot overflow, unlike negating `isize::MIN`.
+                    let abs = raw_idx.unsigned_abs();
                     if abs > raw_verts.len() {
                         return Err(format!("OBJ negative vertex index {raw_idx} out of range"));
                     }
@@ -170,6 +171,28 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     Ok(mesh)
 }
 
+/// Read an optional non-negative integer field of a glTF object, rejecting values that do not
+/// fit in `usize` (a plain `as` cast would silently truncate them on 32-bit targets such as WASM).
+fn field_usize(obj: &Value, key: &str, default: usize) -> Result<usize, String> {
+    match obj.get(key).and_then(|v| v.as_u64()) {
+        Some(n) => usize::try_from(n).map_err(|_| format!("GLB field '{key}' value {n} out of range")),
+        None => Ok(default),
+    }
+}
+
+/// True when `count` elements of `elem_len` bytes, laid out `stride` bytes apart starting at
+/// `offset`, lie inside a buffer of `buf_len` bytes. Overflow-safe for untrusted header values.
+fn span_in_bounds(offset: usize, count: usize, stride: usize, elem_len: usize, buf_len: usize) -> bool {
+    if count == 0 {
+        return offset <= buf_len;
+    }
+    (count - 1)
+        .checked_mul(stride)
+        .and_then(|n| n.checked_add(offset))
+        .and_then(|n| n.checked_add(elem_len))
+        .is_some_and(|end| end <= buf_len)
+}
+
 fn mat4_identity() -> [[f64; 4]; 4] {
     [
         [1.0, 0.0, 0.0, 0.0],
@@ -259,7 +282,8 @@ fn node_local_matrix(node: &Value) -> [[f64; 4]; 4] {
 
 /// Import a glTF 2.0 binary `.glb` mesh from bytes (positions, triangle indices, node transforms, PBR materials).
 /// By default (`yup_override = None`), converts glTF 2.0 Y-up coordinates into Lumora's Z-up convention
-/// `(x, y, z) -> (x, -z, y)`, while auto-detecting legacy `lumora-core 0.2`/`0.4` Z-up exports.
+/// `(x, y, z) -> (x, -z, y)`. Files written by the upstream Forma engine stay readable: the legacy
+/// `asset.extras.forma_yup` flag is honored and `forma-core 0.2`/`0.4` Z-up exports are auto-detected.
 pub fn read_glb_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     read_glb_bytes_with_opts(bytes, None)
 }
@@ -287,7 +311,9 @@ pub fn read_glb_bytes_with_opts(bytes: &[u8], yup_override: Option<bool>) -> Res
         let clen = u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]) as usize;
         let ctype = u32::from_le_bytes([bytes[off + 4], bytes[off + 5], bytes[off + 6], bytes[off + 7]]);
         off += 8;
-        if off + clen > bytes.len() {
+        // `off <= bytes.len()` holds here, so the subtraction cannot underflow (and unlike
+        // `off + clen` it cannot overflow on 32-bit targets either).
+        if clen > bytes.len() - off {
             return Err("GLB chunk length out of bounds".into());
         }
         let chunk = &bytes[off..off + clen];
@@ -303,16 +329,17 @@ pub fn read_glb_bytes_with_opts(bytes: &[u8], yup_override: Option<bool>) -> Res
     let gltf: Value = serde_json::from_slice(json_bytes).map_err(|e| format!("GLB JSON parse: {e}"))?;
 
     // Determine whether to convert glTF Y-up -> Lumora Z-up: (x, y, z) -> (x, -z, y).
-    // Standard glTF 2.0 is strictly Y-up; legacy lumora-core 0.2/0.4 GLBs without `asset.extras.lumora_yup`
-    // were emitted Z-up and are preserved transparently for backwards compatibility.
+    // Standard glTF 2.0 is strictly Y-up. Lumora stamps `asset.extras.lumora_yup` on export.
+    // Backwards compatibility with upstream Forma files: the legacy `forma_yup` flag is honored, and
+    // `forma-core 0.2`/`0.4` GLBs that carry no flag at all were emitted Z-up and are left unrotated.
+    let extras = gltf.get("asset").and_then(|a| a.get("extras"));
+    let stamped_yup = extras
+        .and_then(|e| e.get("lumora_yup"))
+        .or_else(|| extras.and_then(|e| e.get("forma_yup")))
+        .and_then(|v| v.as_bool());
     let convert_yup = if let Some(explicit) = yup_override {
         explicit
-    } else if let Some(flag) = gltf
-        .get("asset")
-        .and_then(|a| a.get("extras"))
-        .and_then(|e| e.get("lumora_yup"))
-        .and_then(|v| v.as_bool())
-    {
+    } else if let Some(flag) = stamped_yup {
         flag
     } else {
         let gen = gltf
@@ -320,7 +347,7 @@ pub fn read_glb_bytes_with_opts(bytes: &[u8], yup_override: Option<bool>) -> Res
             .and_then(|a| a.get("generator"))
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        !(gen.starts_with("lumora-core 0.2") || gen.starts_with("lumora-core 0.4"))
+        !(gen.starts_with("forma-core 0.2") || gen.starts_with("forma-core 0.4"))
     };
 
     let accessors = gltf.get("accessors").and_then(|v| v.as_array()).ok_or("GLB missing accessors")?;
@@ -367,10 +394,15 @@ pub fn read_glb_bytes_with_opts(bytes: &[u8], yup_override: Option<bool>) -> Res
                 }
             }
         }
+        // glTF requires the node hierarchy to be a strict tree. Visiting each node at most once
+        // enforces that: a depth limit alone still explores exponentially many paths through a
+        // malformed graph whose nodes share children or form cycles.
+        let mut visited = vec![false; nodes.len()];
         while let Some((ni, parent_m, depth)) = stack.pop() {
-            if depth > 64 || ni >= nodes.len() {
+            if depth > 64 || ni >= nodes.len() || visited[ni] {
                 continue;
             }
+            visited[ni] = true;
             let local = node_local_matrix(&nodes[ni]);
             let world = mat4_mul(&parent_m, &local);
             if let Some(mi) = nodes[ni].get("mesh").and_then(|v| v.as_u64()) {
@@ -411,11 +443,19 @@ pub fn read_glb_bytes_with_opts(bytes: &[u8], yup_override: Option<bool>) -> Res
             let pos_acc = accessors.get(pos_acc_i as usize).ok_or("GLB POSITION accessor OOB")?;
             let pos_bv_i = pos_acc.get("bufferView").and_then(|v| v.as_u64()).ok_or("GLB POSITION missing bufferView")? as usize;
             let pos_bv = buffer_views.get(pos_bv_i).ok_or("GLB POSITION bufferView OOB")?;
-            let pos_count = pos_acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let pos_off = pos_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize
-                + pos_acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let pos_stride = pos_bv.get("byteStride").and_then(|v| v.as_u64()).unwrap_or(12) as usize;
-            if pos_stride < 12 || pos_count == 0 || pos_off + (pos_count - 1) * pos_stride + 12 > bin.len() {
+            // Positions are read as float32 VEC3; quantized or integer accessors would decode as garbage.
+            let pos_ctype = pos_acc.get("componentType").and_then(|v| v.as_u64()).unwrap_or(5126);
+            if pos_ctype != 5126 {
+                return Err(format!(
+                    "GLB POSITION componentType {pos_ctype} unsupported (expected 5126 float32)"
+                ));
+            }
+            let pos_count = field_usize(pos_acc, "count", 0)?;
+            let pos_off = field_usize(pos_bv, "byteOffset", 0)?
+                .checked_add(field_usize(pos_acc, "byteOffset", 0)?)
+                .ok_or("GLB POSITION byteOffset out of range")?;
+            let pos_stride = field_usize(pos_bv, "byteStride", 12)?;
+            if pos_stride < 12 || pos_count == 0 || !span_in_bounds(pos_off, pos_count, pos_stride, 12, bin.len()) {
                 return Err("GLB POSITION buffer slice out of bounds".into());
             }
 
@@ -474,17 +514,18 @@ pub fn read_glb_bytes_with_opts(bytes: &[u8], yup_override: Option<bool>) -> Res
                 let idx_acc = accessors.get(idx_acc_i as usize).ok_or("GLB indices accessor OOB")?;
                 let idx_bv_i = idx_acc.get("bufferView").and_then(|v| v.as_u64()).ok_or("GLB indices missing bufferView")? as usize;
                 let idx_bv = buffer_views.get(idx_bv_i).ok_or("GLB indices bufferView OOB")?;
-                let count = idx_acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let count = field_usize(idx_acc, "count", 0)?;
                 let ctype = idx_acc.get("componentType").and_then(|v| v.as_u64()).unwrap_or(5123);
-                let ioff = idx_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize
-                    + idx_acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let ioff = field_usize(idx_bv, "byteOffset", 0)?
+                    .checked_add(field_usize(idx_acc, "byteOffset", 0)?)
+                    .ok_or("GLB indices byteOffset out of range")?;
                 let elem_sz = match ctype {
                     5121 => 1usize,
                     5123 => 2usize,
                     5125 => 4usize,
                     other => return Err(format!("GLB unsupported index componentType {other}")),
                 };
-                if ioff + count * elem_sz > bin.len() {
+                if !span_in_bounds(ioff, count, elem_sz, elem_sz, bin.len()) {
                     return Err("GLB indices buffer out of bounds".into());
                 }
                 let mut v = Vec::with_capacity(count);

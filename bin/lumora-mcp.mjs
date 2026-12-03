@@ -8,9 +8,10 @@ import { createInterface } from "node:readline";
 import { writeFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { performance } from "node:perf_hooks";
+import { createRequire } from "node:module";
 import { loadLumora } from "../lib/index.mjs";
 
-const VERSION = "0.4.2";
+const { version: VERSION } = createRequire(import.meta.url)("../package.json");
 
 function buildToolsSchema(specPipe) {
   return [
@@ -137,6 +138,16 @@ async function runServer() {
       continue;
     }
 
+    // `null`, numbers, strings and arrays are valid JSON but not JSON-RPC requests. Reading
+    // `req.id` off `null` threw and took the whole server down.
+    if (req === null || typeof req !== "object" || Array.isArray(req)) {
+      send({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "invalid request: expected a JSON-RPC object" },
+      });
+      continue;
+    }
     if (req.id === undefined) continue;
     const { id, method } = req;
 

@@ -1,9 +1,9 @@
 {
   "name": "lumora-3d",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Lightweight pure-Rust headless 3D polyhedral modeling engine built for AI agents — CLI, ~0.8 MB WASM library, and MCP server.",
   "license": "GPL-3.0-or-later",
-  "author": "wrong-nebula",
+  "author": "rgdexciv",
   "type": "module",
   "main": "./lib/index.mjs",
   "types": "./lib/index.d.ts",
@@ -28,7 +28,9 @@
     "AGENTS.md",
     "llms.txt",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build:wasm": "RUSTFLAGS=\"--remap-path-prefix=$HOME=/home\" cargo build --locked --profile wasm-release --target wasm32-unknown-unknown -p lumora-wasm && mkdir -p wasm && cp target/wasm32-unknown-unknown/wasm-release/lumora_wasm.wasm wasm/lumora.wasm",
@@ -62,5 +64,8 @@
   "engines": {
     "node": ">=18.0.0"
   },
-  "dependencies": {}
+  "dependencies": {},
+  "contributors": [
+    "wrong-nebula (original Forma author, https://github.com/wrong-nebula/forma)"
+  ]
 }

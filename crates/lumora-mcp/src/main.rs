@@ -187,6 +187,18 @@ fn main() {
             }
         };
 
+        // `null`, numbers, strings and arrays are valid JSON but not JSON-RPC requests.
+        if !req.is_object() {
+            let err = json!({
+                "jsonrpc": "2.0",
+                "id": null,
+                "error": { "code": -32600, "message": "invalid request: expected a JSON-RPC object" }
+            });
+            let _ = writeln!(out, "{err}");
+            let _ = out.flush();
+            continue;
+        }
+
         let id = req.get("id").cloned();
         let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
 
@@ -203,7 +215,7 @@ fn main() {
                 "result": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": { "tools": {} },
-                    "serverInfo": { "name": "lumora-mcp", "version": "0.4.2" }
+                    "serverInfo": { "name": "lumora-mcp", "version": env!("CARGO_PKG_VERSION") }
                 }
             }),
             "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),

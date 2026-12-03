@@ -7,20 +7,21 @@ use lumora_core::{PolyMesh, Scene};
 
 fn parse_f(s: &str, line: usize) -> Result<f64, String> {
     // Support simple +/-/*// expressions like `2.0/3` or `1.4-0.2`
-    if let Ok(v) = s.parse::<f64>() {
-        return Ok(v);
+    let v = if let Ok(v) = s.parse::<f64>() {
+        v
+    } else if let Some((Ok(x), Ok(y))) = s.split_once('/').map(|(a, b)| (a.parse::<f64>(), b.parse::<f64>())) {
+        x / y
+    } else if let Some((Ok(x), Ok(y))) = s.split_once('*').map(|(a, b)| (a.parse::<f64>(), b.parse::<f64>())) {
+        x * y
+    } else {
+        return Err(format!("line {line}: expected number, got '{s}'"));
+    };
+    // `inf`, `nan`, `1e999` and `1/0` all parse; none of them is a usable coordinate.
+    if v.is_finite() {
+        Ok(v)
+    } else {
+        Err(format!("line {line}: numeric value '{s}' out of range"))
     }
-    if let Some((a, b)) = s.split_once('/') {
-        if let (Ok(x), Ok(y)) = (a.parse::<f64>(), b.parse::<f64>()) {
-            return Ok(x / y);
-        }
-    }
-    if let Some((a, b)) = s.split_once('*') {
-        if let (Ok(x), Ok(y)) = (a.parse::<f64>(), b.parse::<f64>()) {
-            return Ok(x * y);
-        }
-    }
-    Err(format!("line {line}: expected number, got '{s}'"))
 }
 
 fn parse_pair(s: &str, line: usize) -> Result<(f64, f64), String> {

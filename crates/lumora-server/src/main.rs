@@ -5,7 +5,7 @@
 //! asset processing (import .glb/.obj/.stl -> decimate/transform/boolean -> export).
 //!
 //! Endpoints:
-//!   GET  /health          -> {"status":"ok","version":"0.4.2","workers":N}
+//!   GET  /health          -> {"status":"ok","version":"<crate version>","workers":N}
 //!   GET  /spec[?gbnf=1]   -> Lumora-Pipe language spec or GBNF grammar
 //!   POST /v1/eval         -> Evaluate Lumora-Pipe with optional base64 in-memory `assets`
 //!   POST /v1/process      -> Direct asset processor (import -> decimate/scale/center_z0 -> export)
@@ -21,12 +21,25 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const VERSION: &str = "0.4.2";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024; // 16 MB request cap
+
+const MAX_WORKERS: usize = 64;
+const MAX_HEAD_LINE_BYTES: usize = 8 * 1024; // request line / single header cap
+const MAX_HEAD_LINES: usize = 64;
 
 struct Config {
     bind: String,
     workers: usize,
+}
+
+/// Worker count from a CLI or environment value. Unparsable input falls back to `default`, and
+/// the result is always clamped to `1..=MAX_WORKERS`: with zero workers nothing ever drains the
+/// connection queue and every request is answered 503.
+fn parse_workers(raw: Option<&str>, default: usize) -> usize {
+    raw.and_then(|s| s.trim().parse::<usize>().ok())
+        .unwrap_or(default)
+        .clamp(1, MAX_WORKERS)
 }
 
 fn parse_args() -> Config {
@@ -35,10 +48,7 @@ fn parse_args() -> Config {
     let default_workers = thread::available_parallelism()
         .map(|n| n.get().clamp(1, 8))
         .unwrap_or(4);
-    let mut workers = std::env::var("LUMORA_WORKERS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(default_workers);
+    let mut workers = parse_workers(std::env::var("LUMORA_WORKERS").ok().as_deref(), default_workers);
 
     let mut i = 0;
     while i < args.len() {
@@ -48,7 +58,7 @@ fn parse_args() -> Config {
                 i += 2;
             }
             "--workers" | "-w" if i + 1 < args.len() => {
-                workers = args[i + 1].parse().unwrap_or(default_workers).clamp(1, 64);
+                workers = parse_workers(Some(&args[i + 1]), default_workers);
                 i += 2;
             }
             "-h" | "--help" => {
@@ -333,44 +343,38 @@ fn handle_connection(mut stream: TcpStream, workers: usize) {
         Err(_) => return,
     });
 
-    let mut req_line = String::new();
-    if reader.read_line(&mut req_line).unwrap_or(0) == 0 {
-        return;
-    }
-    let parts: Vec<&str> = req_line.split_whitespace().collect();
-    if parts.len() < 2 {
-        HttpResponse::json(400, "Bad Request", json!({ "error": "malformed HTTP request" })).write_to(&mut stream);
-        return;
-    }
-    let method = parts[0];
-    let target = parts[1];
-
-    let mut headers: HashMap<String, String> = HashMap::new();
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-            break;
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = trimmed.split_once(':') {
-            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
-        }
-        if headers.len() > 64 {
-            HttpResponse::json(431, "Request Header Fields Too Large", json!({ "error": "too many headers" })).write_to(&mut stream);
+    let head = match read_head(&mut reader) {
+        Ok(Some(h)) => h,
+        Ok(None) => return,
+        Err(resp) => {
+            resp.write_to(&mut stream);
             return;
         }
-    }
+    };
 
-    let content_len: usize = headers
-        .get("content-length")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+    let content_len: usize = match head.headers.get("content-length") {
+        None => 0,
+        Some(v) => match v.parse() {
+            Ok(n) => n,
+            Err(_) => {
+                HttpResponse::json(400, "Bad Request", json!({ "error": "invalid Content-Length" })).write_to(&mut stream);
+                return;
+            }
+        },
+    };
     if content_len > MAX_BODY_BYTES {
         HttpResponse::json(413, "Payload Too Large", json!({ "error": format!("payload exceeds {MAX_BODY_BYTES} bytes") })).write_to(&mut stream);
         return;
+    }
+    // Clients such as curl send `Expect: 100-continue` for bodies over 1 KB and then wait about a
+    // second for this interim response before uploading anything.
+    let expects_continue = head
+        .headers
+        .get("expect")
+        .is_some_and(|v| v.eq_ignore_ascii_case("100-continue"));
+    if content_len > 0 && expects_continue {
+        let _ = stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+        let _ = stream.flush();
     }
     let mut body = vec![0u8; content_len];
     if content_len > 0 && reader.read_exact(&mut body).is_err() {
@@ -378,28 +382,105 @@ fn handle_connection(mut stream: TcpStream, workers: usize) {
         return;
     }
 
-    let resp = catch_unwind(AssertUnwindSafe(|| match (method, target) {
+    let resp = catch_unwind(AssertUnwindSafe(|| route(&head.method, &head.path, &head.query, &body, workers)))
+        .unwrap_or_else(|_| HttpResponse::json(500, "Internal Server Error", json!({ "ok": false, "error": "internal worker panic recovered" })));
+
+    resp.write_to(&mut stream);
+}
+
+enum HeadLine {
+    Line(String),
+    Eof,
+    TooLong,
+}
+
+/// Read one newline-terminated line of the request head, refusing anything longer than
+/// `MAX_HEAD_LINE_BYTES`. A plain `read_line` buffers without limit, so a client that never sends
+/// a newline could grow the worker's memory indefinitely.
+fn read_head_line<R: BufRead>(reader: &mut R) -> HeadLine {
+    let mut buf = Vec::new();
+    match reader.by_ref().take(MAX_HEAD_LINE_BYTES as u64 + 1).read_until(b'\n', &mut buf) {
+        Ok(0) | Err(_) => HeadLine::Eof,
+        Ok(_) if buf.last() != Some(&b'\n') && buf.len() > MAX_HEAD_LINE_BYTES => HeadLine::TooLong,
+        Ok(_) => HeadLine::Line(String::from_utf8_lossy(&buf).into_owned()),
+    }
+}
+
+struct RequestHead {
+    method: String,
+    path: String,
+    query: String,
+    headers: HashMap<String, String>,
+}
+
+/// Parse the request line and headers. `Ok(None)` means the peer closed before sending anything.
+fn read_head<R: BufRead>(reader: &mut R) -> Result<Option<RequestHead>, HttpResponse> {
+    let req_line = match read_head_line(reader) {
+        HeadLine::Line(l) => l,
+        HeadLine::Eof => return Ok(None),
+        HeadLine::TooLong => {
+            return Err(HttpResponse::json(414, "URI Too Long", json!({ "error": format!("request line exceeds {MAX_HEAD_LINE_BYTES} bytes") })))
+        }
+    };
+    let mut parts = req_line.split_whitespace();
+    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
+        return Err(HttpResponse::json(400, "Bad Request", json!({ "error": "malformed HTTP request" })));
+    };
+    // Routes are matched on the path alone; the query string is carried separately.
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+
+    let mut headers: HashMap<String, String> = HashMap::new();
+    let mut lines = 0usize;
+    loop {
+        let line = match read_head_line(reader) {
+            HeadLine::Line(l) => l,
+            HeadLine::Eof => break,
+            HeadLine::TooLong => {
+                return Err(HttpResponse::json(431, "Request Header Fields Too Large", json!({ "error": format!("header line exceeds {MAX_HEAD_LINE_BYTES} bytes") })))
+            }
+        };
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            break;
+        }
+        // Count lines, not distinct names: repeating one header name must not bypass the cap.
+        lines += 1;
+        if lines > MAX_HEAD_LINES {
+            return Err(HttpResponse::json(431, "Request Header Fields Too Large", json!({ "error": "too many headers" })));
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+    Ok(Some(RequestHead {
+        method: method.to_string(),
+        path: path.to_string(),
+        query: query.to_string(),
+        headers,
+    }))
+}
+
+fn route(method: &str, path: &str, query: &str, body: &[u8], workers: usize) -> HttpResponse {
+    let has_param = |kv: &str| query.split('&').any(|p| p == kv);
+    match (method, path) {
         ("GET", "/health") => HttpResponse::json(200, "OK", json!({
             "status": "ok",
             "version": VERSION,
             "workers": workers,
         })),
-        ("GET", t) if t.starts_with("/spec") => {
-            if t.contains("gbnf=1") {
+        ("GET", "/spec") => {
+            if has_param("gbnf=1") {
                 HttpResponse::text(200, "OK", SPEC_PIPE_GBNF.to_string())
-            } else if t.contains("dialect=compact") {
+            } else if has_param("dialect=compact") {
                 HttpResponse::text(200, "OK", SPEC_COMPACT.to_string())
             } else {
                 HttpResponse::text(200, "OK", SPEC_PIPE.to_string())
             }
         }
-        ("POST", "/v1/eval") => handle_eval(&body),
-        ("POST", "/v1/process") => handle_process(&body),
-        _ => HttpResponse::json(404, "Not Found", json!({ "error": format!("unknown route {method} {target}") })),
-    }))
-    .unwrap_or_else(|_| HttpResponse::json(500, "Internal Server Error", json!({ "ok": false, "error": "internal worker panic recovered" })));
-
-    resp.write_to(&mut stream);
+        ("POST", "/v1/eval") => handle_eval(body),
+        ("POST", "/v1/process") => handle_process(body),
+        _ => HttpResponse::json(404, "Not Found", json!({ "error": format!("unknown route {method} {path}") })),
+    }
 }
 
 fn main() {
@@ -441,5 +522,88 @@ fn main() {
             }
             Err(e) => eprintln!("WARN: accept failed: {e}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn head(raw: &str) -> Result<Option<RequestHead>, u16> {
+        read_head(&mut Cursor::new(raw.as_bytes().to_vec())).map_err(|resp| resp.status)
+    }
+
+    #[test]
+    fn worker_count_is_clamped_and_never_zero() {
+        assert_eq!(parse_workers(Some("0"), 4), 1);
+        assert_eq!(parse_workers(Some("999"), 4), MAX_WORKERS);
+        assert_eq!(parse_workers(Some(" 6 "), 4), 6);
+        assert_eq!(parse_workers(Some("many"), 4), 4);
+        assert_eq!(parse_workers(None, 4), 4);
+    }
+
+    #[test]
+    fn head_splits_path_from_query_and_lowercases_header_names() {
+        let h = head("POST /v1/eval?trace=1 HTTP/1.1\r\nContent-Length: 12\r\nExpect: 100-continue\r\n\r\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!((h.method.as_str(), h.path.as_str(), h.query.as_str()), ("POST", "/v1/eval", "trace=1"));
+        assert_eq!(h.headers.get("content-length").map(String::as_str), Some("12"));
+        assert_eq!(h.headers.get("expect").map(String::as_str), Some("100-continue"));
+    }
+
+    #[test]
+    fn closed_connection_and_malformed_request_line() {
+        assert!(head("").unwrap().is_none());
+        assert_eq!(head("GARBAGE\r\n\r\n").err(), Some(400));
+    }
+
+    #[test]
+    fn oversized_head_lines_are_refused() {
+        let long = "a".repeat(MAX_HEAD_LINE_BYTES + 16);
+        assert_eq!(head(&format!("GET /health HTTP/1.1\r\nX-Big: {long}\r\n\r\n")).err(), Some(431));
+        // No newline at all: must stop at the cap instead of buffering the whole stream.
+        assert_eq!(head(&"a".repeat(4 * MAX_HEAD_LINE_BYTES)).err(), Some(414));
+        // A line of exactly the cap (newline included) is still accepted.
+        let pad = "a".repeat(MAX_HEAD_LINE_BYTES - "X-Pad: \r\n".len());
+        assert!(head(&format!("GET /health HTTP/1.1\r\nX-Pad: {pad}\r\n\r\n")).unwrap().is_some());
+    }
+
+    #[test]
+    fn repeated_header_names_cannot_bypass_the_header_cap() {
+        let mut raw = String::from("GET /health HTTP/1.1\r\n");
+        for _ in 0..=MAX_HEAD_LINES {
+            raw.push_str("X-Same: 1\r\n");
+        }
+        raw.push_str("\r\n");
+        assert_eq!(head(&raw).err(), Some(431));
+    }
+
+    #[test]
+    fn routes_match_on_path_only() {
+        assert_eq!(route("GET", "/health", "probe=1", &[], 2).status, 200);
+        assert_eq!(route("GET", "/healthz", "", &[], 2).status, 404);
+        assert_eq!(route("GET", "/specfoo", "", &[], 2).status, 404);
+        assert_eq!(route("GET", "/spec", "gbnf=1", &[], 2).body, SPEC_PIPE_GBNF.as_bytes());
+        assert_eq!(route("GET", "/spec", "x=1&dialect=compact", &[], 2).body, SPEC_COMPACT.as_bytes());
+        assert_eq!(route("GET", "/spec", "", &[], 2).body, SPEC_PIPE.as_bytes());
+        assert_eq!(route("POST", "/v1/eval", "", b"not json", 2).status, 400);
+    }
+
+    #[test]
+    fn eval_endpoint_returns_json_observation() {
+        let resp = route("POST", "/v1/eval", "", br#"{"code":"p = box(1, 2, 3)"}"#, 2);
+        assert_eq!(resp.status, 200);
+        let v: Value = serde_json::from_slice(&resp.body).unwrap();
+        assert_eq!(v["ok"], true);
+        assert!(v["text"].as_str().unwrap().contains("WT=ok"));
+    }
+
+    #[test]
+    fn base64_decodes_standard_and_url_safe_alphabets() {
+        assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(base64_decode("-_-_").unwrap(), base64_decode("+/+/").unwrap());
+        assert!(base64_decode("a*b").is_err());
     }
 }
