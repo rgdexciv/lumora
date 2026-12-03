@@ -1,42 +1,42 @@
 ---
-name: forma
-description: Create, modify, inspect, render, and export watertight 3D polyhedral models in milliseconds using Forma (a ~1.7 MB native / ~0.8 MB WASM pure-Rust headless 3D modeling engine). Use whenever a task involves 3D mesh/CAD generation, mechanical parts, enclosures, brackets, threads, lofts, pipes, booleans, .glb/faceted .step/.3mf/.stl/.obj/.blend export, 4-view .png studio previews, or dimensioned .svg engineering blueprints.
+name: lumora
+description: Create, modify, inspect, render, and export watertight 3D polyhedral models in milliseconds using Lumora (a ~1.7 MB native / ~0.8 MB WASM pure-Rust headless 3D modeling engine). Use whenever a task involves 3D mesh/CAD generation, mechanical parts, enclosures, brackets, threads, lofts, pipes, booleans, .glb/faceted .step/.3mf/.stl/.obj/.blend export, 4-view .png studio previews, or dimensioned .svg engineering blueprints.
 ---
 
-# Forma — Headless 3D Modeling Skill
+# Lumora — Headless 3D Modeling Skill
 
-Forma is a lightweight pure-Rust headless 3D modeling engine (~1.7 MB native / ~0.8 MB WASM) built for AI agents. It evaluates a compact declarative pipe language (`Forma-Pipe`) into strict, watertight polyhedral solid geometry in ~5–17 ms with zero GPU required.
+Lumora is a lightweight pure-Rust headless 3D modeling engine (~1.7 MB native / ~0.8 MB WASM) built for AI agents. It evaluates a compact declarative pipe language (`Lumora-Pipe`) into strict, watertight polyhedral solid geometry in ~5–17 ms with zero GPU required.
 
 ## 1. Choose Your Interface
 
 ### Option A — MCP Server (preferred for iterative modeling)
-Connect `forma-mcp` (native binary) or `npx -y -p forma-3d forma-3d-mcp` (zero-install WASM via npm):
+Connect `lumora-mcp` (native binary) or `npx -y -p lumora-3d lumora-3d-mcp` (zero-install WASM via npm):
 ```json
 {
   "mcpServers": {
-    "forma": {
+    "lumora": {
       "command": "npx",
-      "args": ["-y", "-p", "forma-3d", "forma-3d-mcp"]
+      "args": ["-y", "-p", "lumora-3d", "lumora-3d-mcp"]
     }
   }
 }
 ```
 Exposed tools (4 tools, 789 `o200k` tokens total):
-- `eval` — Run transactional `Forma-Pipe` code (`strict: true` auto-rolls back any non-manifold result) and return a ~100-token spatial diff (`WT`, `NM`, `g`, `vol`, `bbox`, `size`, tags).
+- `eval` — Run transactional `Lumora-Pipe` code (`strict: true` auto-rolls back any non-manifold result) and return a ~100-token spatial diff (`WT`, `NM`, `g`, `vol`, `bbox`, `size`, tags).
 - `inspect` — Read current scene invariants and bounding boxes without mutating state.
 - `tx` — Instant copy-on-write state control: `checkpoint`, `rollback`, `undo`, `reset`.
 - `export` — Export to `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.png` (4-view studio), or `.blend` (via optional Blender bridge).
 
 ### Option B — CLI (single-shot Unix pipes)
-Use either the compiled native binary (`forma`) or the cross-platform npm CLI (`npx -y forma-3d`):
+Use either the compiled native binary (`lumora`) or the cross-platform npm CLI (`npx -y lumora-3d`):
 ```bash
-forma spec                                       # Print ~355-token language reference
-forma spec --gbnf                                # Print GBNF grammar for constrained decoding
-forma eval --strict \
+lumora spec                                       # Print ~355-token language reference
+lumora spec --gbnf                                # Print GBNF grammar for constrained decoding
+lumora eval --strict \
   --out part.glb \
   --render preview.png \
   --draw blueprint.svg <<'EOF'
-...Forma-Pipe script...
+...Lumora-Pipe script...
 EOF
 ```
 
@@ -46,13 +46,13 @@ EOF
 
 1. **Plan coordinates (Z-up, meters).** Primitives are centered at `(0, 0, 0)` unless placed with `at=(x,y,z)` or `z0=Z` (sets bottom Z; if both `at=` and `z0=` are given, `z0=` overrides the Z coordinate after `at=` positions X/Y).
 2. **Checkpoint before risky ops (MCP).** Call `tx(action="checkpoint", tag="base")` before complex cuts/bevels so you can roll back in O(1).
-3. **Write declarative `Forma-Pipe`.** Chain operations with `|`. Intermediate named parts still appear in the spatial diff (`parts=N`), while the **last assigned variable** is exported by default (or pass `part` in MCP `export` to pick a specific part).
+3. **Write declarative `Lumora-Pipe`.** Chain operations with `|`. Intermediate named parts still appear in the spatial diff (`parts=N`), while the **last assigned variable** is exported by default (or pass `part` in MCP `export` to pick a specific part).
 4. **Always evaluate with `--strict` / `strict: true`.** Verify the returned spatial diff reports `WT=ok` and `NM=0`, plus exact `bbox` / `size` / `section` / `clearance`.
 5. **Visually inspect & export.** Render a 4-view `.png` (`--render preview.png`) to confirm proportions visually, then export `.glb` (PBR + triplanar UVs), `.step`, `.3mf`, `.stl`, `.obj`, `.blend` (native CLI with Blender installed), or `.svg` blueprint (`--draw blueprint.svg`).
 
 ---
 
-## 3. Forma-Pipe Language Reference
+## 3. Lumora-Pipe Language Reference
 
 - **Syntax:** `name = expr | op | op` (multi-line `|` supported; math `+ - * / sqrt sin cos asin acos abs pi`).
 - **Common primitive kwargs:** `at=(x,y,z)` or `at=[(x,y,z), ...]` (batch), `z0=Z`, `rot=(rx,ry,rz)`.
@@ -73,7 +73,7 @@ EOF
 | `arc_tube(center=(x,y,z), rx=, rz=, start=-90, end=90, r=0.08)` | Curved handle / arc sweep |
 | `tube([(x,y,z), ...], r=0.08)` | Polyline pipe sweep |
 | `text3d("TEXT", height=0.3, depth=0.08)` | Watertight 3D extruded vector text |
-| `load("path.glb\|obj\|stl")` | Import existing `.glb`, `.obj`, or `.stl` mesh (or uploaded asset key in `forma-server`) |
+| `load("path.glb\|obj\|stl")` | Import existing `.glb`, `.obj`, or `.stl` mesh (or uploaded asset key in `lumora-server`) |
 
 ### Operations & Selectors
 - **Booleans:** `add(b, at=)`, `cut(b, at=)`, `intersect(b)` — `at=[...]` runs fast batch CSG.
@@ -96,7 +96,7 @@ EOF
 ## 4. Verified Recipes
 
 ### Brushed-Steel 5-Hole Mounting Flange
-```forma
+```lumora
 flange = box(4, 2, 0.4)
   | mat("brushed_steel", color=(0.55, 0.68, 0.85), metallic=0.9, roughness=0.25)
   | cut(cyl(0.5, 1.0))
@@ -105,7 +105,7 @@ section(flange, 0.0)
 ```
 
 ### Beveled Hollow Enclosure
-```forma
+```lumora
 enclosure = box(3.0, 2.0, 1.0, z0=0)
   | bevel(vertical, 0.2, segs=3)
   | shell(0.15, open_top=true)
@@ -113,7 +113,7 @@ enclosure = box(3.0, 2.0, 1.0, z0=0)
 ```
 
 ### Helical Threaded Hex Bolt
-```forma
+```lumora
 head = cyl(0.7, 0.4, segs=6, z0=0)
 shank = thread(0.32, 0.42, 0.16, 6) | align_z0(0.38)
 bolt = head | add(shank)
@@ -121,7 +121,7 @@ bolt = head | add(shank)
 ```
 
 ### Ceramic Mug (Shell + Arc Handle)
-```forma
+```lumora
 body = cyl(0.5, 1.0, segs=32, z0=0) | shell(0.08, open_top=true)
 handle = arc_tube(center=(0.48, 0, 0.5), rx=0.26, rz=0.28, start=-85, end=85, r=0.065)
 mug = body | add(handle)

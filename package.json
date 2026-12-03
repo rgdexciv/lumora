@@ -1,5 +1,5 @@
 {
-  "name": "forma-3d",
+  "name": "lumora-3d",
   "version": "0.4.2",
   "description": "Lightweight pure-Rust headless 3D polyhedral modeling engine built for AI agents — CLI, ~0.8 MB WASM library, and MCP server.",
   "license": "GPL-3.0-or-later",
@@ -14,16 +14,16 @@
     }
   },
   "bin": {
-    "forma": "bin/forma.mjs",
-    "forma-3d": "bin/forma.mjs",
-    "forma-mcp": "bin/forma-mcp.mjs",
-    "forma-3d-mcp": "bin/forma-mcp.mjs"
+    "lumora": "bin/lumora.mjs",
+    "lumora-3d": "bin/lumora.mjs",
+    "lumora-mcp": "bin/lumora-mcp.mjs",
+    "lumora-3d-mcp": "bin/lumora-mcp.mjs"
   },
   "files": [
     "bin/",
     "lib/",
-    "wasm/forma.wasm",
-    "grammar/forma_pipe.gbnf",
+    "wasm/lumora.wasm",
+    "grammar/lumora_pipe.gbnf",
     "SKILL.md",
     "AGENTS.md",
     "llms.txt",
@@ -31,7 +31,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build:wasm": "RUSTFLAGS=\"--remap-path-prefix=$HOME=/home\" cargo build --locked --profile wasm-release --target wasm32-unknown-unknown -p forma-wasm && mkdir -p wasm && cp target/wasm32-unknown-unknown/wasm-release/forma_wasm.wasm wasm/forma.wasm",
+    "build:wasm": "RUSTFLAGS=\"--remap-path-prefix=$HOME=/home\" cargo build --locked --profile wasm-release --target wasm32-unknown-unknown -p lumora-wasm && mkdir -p wasm && cp target/wasm32-unknown-unknown/wasm-release/lumora_wasm.wasm wasm/lumora.wasm",
     "test": "node tests/npm_smoke.mjs"
   },
   "keywords": [
@@ -49,15 +49,15 @@
     "stl",
     "wasm",
     "rust",
-    "forma"
+    "lumora"
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wrong-nebula/forma.git"
+    "url": "git+https://github.com/rgdexciv/lumora.git"
   },
-  "homepage": "https://github.com/wrong-nebula/forma#readme",
+  "homepage": "https://github.com/rgdexciv/lumora#readme",
   "bugs": {
-    "url": "https://github.com/wrong-nebula/forma/issues"
+    "url": "https://github.com/rgdexciv/lumora/issues"
   },
   "engines": {
     "node": ">=18.0.0"

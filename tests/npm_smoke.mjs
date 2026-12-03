@@ -4,16 +4,16 @@ import { mkdtempSync, readFileSync, statSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadForma, evalPipe, exportMesh, renderPng, drawSvg, getSpec } from "../lib/index.mjs";
+import { loadLumora, evalPipe, exportMesh, renderPng, drawSvg, getSpec } from "../lib/index.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
-const tmp = mkdtempSync(join(tmpdir(), "forma-npm-test-"));
+const tmp = mkdtempSync(join(tmpdir(), "lumora-npm-test-"));
 
 try {
   // 1. JS / WASM ESM Library API
   const specPipe = await getSpec();
-  assert.ok(specPipe.includes("Forma-Pipe"), "specPipe contains Forma-Pipe");
+  assert.ok(specPipe.includes("Lumora-Pipe"), "specPipe contains Lumora-Pipe");
   const gbnf = await getSpec({ gbnf: true });
   assert.ok(/root\s+::=/.test(gbnf), "gbnf contains root rule");
 
@@ -36,10 +36,10 @@ section(flange, 0.0)
   assert.equal(png[0], 0x89);
   assert.equal(png[1], 0x50); // PNG signature
   const svg = await drawSvg(flangeCode, { strict: true });
-  assert.ok(svg.includes("<svg") && svg.includes("FORMA"), "valid SVG blueprint");
+  assert.ok(svg.includes("<svg") && svg.includes("LUMORA"), "valid SVG blueprint");
 
   // Stateful session + tx checkpoint/rollback
-  const engine = await loadForma();
+  const engine = await loadLumora();
   const s = engine.createSession();
   s.eval("a = box(2, 2, 2)", { strict: true });
   assert.ok(s.tx("checkpoint", "v1").includes("OK checkpoint"));
@@ -49,10 +49,10 @@ section(flange, 0.0)
   s.free();
   console.log("PASS 1/4: JS/WASM ESM API (GLB/STEP/3MF/STL/OBJ/PNG/SVG + stateful tx)");
 
-  // 2. CLI bin/forma.mjs
-  const cli = join(ROOT, "bin", "forma.mjs");
+  // 2. CLI bin/lumora.mjs
+  const cli = join(ROOT, "bin", "lumora.mjs");
   const ver = execFileSync(process.execPath, [cli, "--version"], { encoding: "utf-8" }).trim();
-  assert.ok(ver.startsWith("forma 0.4"), ver);
+  assert.ok(ver.startsWith("lumora 0.4"), ver);
 
   const cliGlb = join(tmp, "cli.glb");
   const cliPng = join(tmp, "cli.png");
@@ -64,11 +64,11 @@ section(flange, 0.0)
   );
   assert.ok(cliOut.includes("WT=ok") && cliOut.includes("NM=0"), cliOut);
   assert.ok(statSync(cliGlb).size > 500 && statSync(cliPng).size > 1000 && statSync(cliSvg).size > 500);
-  console.log("PASS 2/4: CLI bin/forma.mjs (eval --strict + .glb/.png/.svg)");
+  console.log("PASS 2/4: CLI bin/lumora.mjs (eval --strict + .glb/.png/.svg)");
 
   // 3. Test every recipe inside SKILL.md via npm WASM CLI
   const skillMd = readFileSync(join(ROOT, "SKILL.md"), "utf-8");
-  const recipes = [...skillMd.matchAll(/```forma\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+  const recipes = [...skillMd.matchAll(/```lumora\n([\s\S]*?)\n```/g)].map((m) => m[1]);
   assert.ok(recipes.length >= 4, "SKILL.md has >=4 recipes");
   for (let i = 0; i < recipes.length; i++) {
     const out = execFileSync(process.execPath, [cli, "eval", "--strict"], {
@@ -79,7 +79,7 @@ section(flange, 0.0)
   }
   console.log(`PASS 3/4: SKILL.md (${recipes.length}/${recipes.length} recipes verified on WASM CLI)`);
 
-  // 4. MCP stdio server bin/forma-mcp.mjs
+  // 4. MCP stdio server bin/lumora-mcp.mjs
   const mcpGlb = join(tmp, "mcp.glb");
   const mcpPng = join(tmp, "mcp.png");
   const requests = [
@@ -91,7 +91,7 @@ section(flange, 0.0)
     { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "export", arguments: { path: mcpPng, size: 256 } } },
   ];
   const mcpResponses = await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [join(ROOT, "bin", "forma-mcp.mjs")], {
+    const child = spawn(process.execPath, [join(ROOT, "bin", "lumora-mcp.mjs")], {
       stdio: ["pipe", "pipe", "pipe"],
     });
     let out = "";
@@ -112,7 +112,7 @@ section(flange, 0.0)
   assert.equal(mcpResponses[2].result.isError, false);
   assert.ok(mcpResponses[2].result.content[0].text.includes("WT=ok"));
   assert.ok(statSync(mcpGlb).size > 200 && statSync(mcpPng).size > 1000);
-  console.log("PASS 4/4: MCP stdio server bin/forma-mcp.mjs (4 tools + .glb/.png export)");
+  console.log("PASS 4/4: MCP stdio server bin/lumora-mcp.mjs (4 tools + .glb/.png export)");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

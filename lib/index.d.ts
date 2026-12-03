@@ -1,11 +1,11 @@
-export interface FormaObservation {
+export interface LumoraObservation {
   ok: boolean;
   elapsed_ms: number;
   text: string;
   parts: Record<string, unknown>;
 }
 
-export interface FormaInvariants {
+export interface LumoraInvariants {
   verts: number;
   faces: number;
   watertight: boolean;
@@ -30,25 +30,25 @@ export interface SpecOptions {
   gbnf?: boolean;
 }
 
-export class FormaSession {
-  eval(code: string, opts?: EvalOptions): FormaObservation;
-  inspect(): FormaObservation;
+export class LumoraSession {
+  eval(code: string, opts?: EvalOptions): LumoraObservation;
+  inspect(): LumoraObservation;
   tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string;
   exportBytes(
     format: "glb" | "step" | "stp" | "3mf" | "stl" | "obj" | "svg" | "png",
     opts?: { part?: string; size?: number }
   ): Uint8Array;
-  invariants(part?: string): FormaInvariants;
+  invariants(part?: string): LumoraInvariants;
   free(): void;
 }
 
-export interface FormaEngine {
+export interface LumoraEngine {
   spec(opts?: SpecOptions): string;
-  createSession(): FormaSession;
+  createSession(): LumoraSession;
 }
 
-export function loadForma(wasmSource?: string | URL | Uint8Array | ArrayBuffer): Promise<FormaEngine>;
-export function evalPipe(code: string, opts?: EvalOptions): Promise<FormaObservation>;
+export function loadLumora(wasmSource?: string | URL | Uint8Array | ArrayBuffer): Promise<LumoraEngine>;
+export function evalPipe(code: string, opts?: EvalOptions): Promise<LumoraObservation>;
 export function exportMesh(
   code: string,
   format?: "glb" | "step" | "stp" | "3mf" | "stl" | "obj" | "svg" | "png",

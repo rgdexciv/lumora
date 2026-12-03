@@ -3,16 +3,16 @@
 version = 4
 
 [[package]]
-name = "forma-cli"
+name = "lumora-cli"
 version = "0.4.2"
 dependencies = [
- "forma-core",
- "forma-lang",
+ "lumora-core",
+ "lumora-lang",
  "serde_json",
 ]
 
 [[package]]
-name = "forma-core"
+name = "lumora-core"
 version = "0.4.2"
 dependencies = [
  "serde",
@@ -22,39 +22,39 @@ dependencies = [
 ]
 
 [[package]]
-name = "forma-lang"
+name = "lumora-lang"
 version = "0.4.2"
 dependencies = [
- "forma-core",
+ "lumora-core",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "forma-mcp"
+name = "lumora-mcp"
 version = "0.4.2"
 dependencies = [
- "forma-core",
- "forma-lang",
+ "lumora-core",
+ "lumora-lang",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "forma-server"
+name = "lumora-server"
 version = "0.4.2"
 dependencies = [
- "forma-core",
- "forma-lang",
+ "lumora-core",
+ "lumora-lang",
  "serde_json",
 ]
 
 [[package]]
-name = "forma-wasm"
+name = "lumora-wasm"
 version = "0.4.2"
 dependencies = [
- "forma-core",
- "forma-lang",
+ "lumora-core",
+ "lumora-lang",
  "serde_json",
 ]
 

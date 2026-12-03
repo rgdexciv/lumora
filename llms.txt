@@ -1,19 +1,19 @@
-# Forma
+# Lumora
 
 > A ~1.7 MB native / ~0.8 MB WASM pure-Rust headless 3D polyhedral modeling engine built for AI agents — Unix CLI, WASM library, and minimal-schema MCP server. Single static binary, zero GPU required, strict watertight solid verification, ~16.9 ms cold-start eval + export.
 
 ## Repository Map
 
-- [SKILL.md](SKILL.md): Ready-to-use Agent Skill (`name: forma`) with 5-step workflow, full syntax cheat sheet, verified recipes, and troubleshooting
+- [SKILL.md](SKILL.md): Ready-to-use Agent Skill (`name: lumora`) with 5-step workflow, full syntax cheat sheet, verified recipes, and troubleshooting
 - [README.md](README.md): Overview, quickstart, npm/CLI/MCP usage, and full 12-model / 10-lab benchmarks
 - [AGENTS.md](AGENTS.md): Step-by-step integration guide for AI agents (MCP, CLI, constrained decoding, feedback loop)
-- [grammar/forma_pipe.gbnf](grammar/forma_pipe.gbnf): Formal GBNF grammar for zero-syntax-error constrained decoding (llama.cpp, vLLM, XGrammar)
-- [crates/forma-core](crates/forma-core): Pure-Rust double-precision polyhedral mesh kernel, BVH booleans, bevel, shell, subsurf, loft, thread, sweep, text3d, spatial queries, pure-Rust PNG/SVG renderer, GLB/faceted STEP/3MF/STL/OBJ exporters
-- [crates/forma-lang](crates/forma-lang): `Forma-Pipe` declarative modeling language evaluator
-- [crates/forma-cli](crates/forma-cli): `forma` CLI (`eval`, `render`, `draw`, `spec`)
-- [crates/forma-mcp](crates/forma-mcp): `forma-mcp` stdio JSON-RPC 2.0 MCP server (4 tools, 789 o200k tokens)
-- [crates/forma-server](crates/forma-server): Zero-dependency multi-threaded HTTP/1.1 headless microservice (`/health`, `/spec`, `/v1/eval`, `/v1/process`) + `Dockerfile`
-- [crates/forma-wasm](crates/forma-wasm): Zero-dependency WebAssembly core (`wasm/forma.wasm`, powers `forma-3d` on npm)
+- [grammar/lumora_pipe.gbnf](grammar/lumora_pipe.gbnf): Formal GBNF grammar for zero-syntax-error constrained decoding (llama.cpp, vLLM, XGrammar)
+- [crates/lumora-core](crates/lumora-core): Pure-Rust double-precision polyhedral mesh kernel, BVH booleans, bevel, shell, subsurf, loft, thread, sweep, text3d, spatial queries, pure-Rust PNG/SVG renderer, GLB/faceted STEP/3MF/STL/OBJ exporters
+- [crates/lumora-lang](crates/lumora-lang): `Lumora-Pipe` declarative modeling language evaluator
+- [crates/lumora-cli](crates/lumora-cli): `lumora` CLI (`eval`, `render`, `draw`, `spec`)
+- [crates/lumora-mcp](crates/lumora-mcp): `lumora-mcp` stdio JSON-RPC 2.0 MCP server (4 tools, 789 o200k tokens)
+- [crates/lumora-server](crates/lumora-server): Zero-dependency multi-threaded HTTP/1.1 headless microservice (`/health`, `/spec`, `/v1/eval`, `/v1/process`) + `Dockerfile`
+- [crates/lumora-wasm](crates/lumora-wasm): Zero-dependency WebAssembly core (`wasm/lumora.wasm`, powers `lumora-3d` on npm)
 - [docs/VERIFICATION_REPORT.md](docs/VERIFICATION_REPORT.md): Independent geometric, slicer, Blender import, fuzz, and MCP verification
 - [docs/EXTENDED_BENCHMARK_REPORT.md](docs/EXTENDED_BENCHMARK_REPORT.md): Full 12-model / 10-lab cross-lab & reasoning-effort scaling study
 
@@ -24,17 +24,17 @@
 cargo build --release
 
 # Print the concise language spec (~355 tokens) or formal GBNF grammar
-./target/release/forma spec
-./target/release/forma spec --gbnf
+./target/release/lumora spec
+./target/release/lumora spec --gbnf
 
-# Evaluate a Forma-Pipe script, verify watertightness, export .glb/.step/.3mf/.stl/.obj/.blend, render 4-view .png, draw .svg blueprint
-./target/release/forma eval --strict --out part.glb --render preview.png --draw blueprint.svg script.forma
+# Evaluate a Lumora-Pipe script, verify watertightness, export .glb/.step/.3mf/.stl/.obj/.blend, render 4-view .png, draw .svg blueprint
+./target/release/lumora eval --strict --out part.glb --render preview.png --draw blueprint.svg script.lumora
 
 # Run stdio MCP server (4 tools: eval, inspect, tx, export)
-./target/release/forma-mcp
+./target/release/lumora-mcp
 ```
 
-## Forma-Pipe Language Reference (Z-up, meters)
+## Lumora-Pipe Language Reference (Z-up, meters)
 
 - Assignment & chaining: `name = expr | op | op` (multi-line `|` supported, math `+ - * / sqrt sin cos asin acos abs pi`, last assigned part exports).
 - Common placement kwargs on primitives: `at=(x,y,z)` or `at=[(x,y,z),...]`, `z0=Z` (rests bottom at Z), `rot=(rx,ry,rz)`.
@@ -61,9 +61,9 @@ cargo build --release
   - `clearance(part_a, part_b)` — exact 3D minimum surface distance & collision check
   - `section(part, z)` — exact 2D cross-section loop count, area, perimeter, XY bounds
 
-## MCP Tools (`forma-mcp`, 789 o200k tokens total)
+## MCP Tools (`lumora-mcp`, 789 o200k tokens total)
 
-1. `eval({ code, strict? })` — Run transactional Forma-Pipe code (auto-rollback on error); returns compact ~100-token diff (`V`, `F`, `WT`, `NM`, `B`, `g` genus, `vol`, `bbox`, `size`, tags, query results).
+1. `eval({ code, strict? })` — Run transactional Lumora-Pipe code (auto-rollback on error); returns compact ~100-token diff (`V`, `F`, `WT`, `NM`, `B`, `g` genus, `vol`, `bbox`, `size`, tags, query results).
 2. `inspect({})` — Return current scene summary without mutating state.
 3. `tx({ action: "checkpoint"|"rollback"|"undo"|"reset", tag? })` — Instant O(1) copy-on-write state control.
 4. `export({ path, part?, size? })` — Export to `.glb` (PBR + UVs), `.step`, `.3mf`, `.stl`, `.obj`, or render a 4-view `.png` preview.

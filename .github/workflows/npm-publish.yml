@@ -20,7 +20,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Build wasm/forma.wasm from source
+      - name: Build wasm/lumora.wasm from source
         run: npm run build:wasm
       - run: npm test
       - run: npm publish --access public

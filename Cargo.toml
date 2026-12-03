@@ -1,18 +1,18 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/forma-core",
-    "crates/forma-lang",
-    "crates/forma-cli",
-    "crates/forma-mcp",
-    "crates/forma-server",
-    "crates/forma-wasm",
+    "crates/lumora-core",
+    "crates/lumora-lang",
+    "crates/lumora-cli",
+    "crates/lumora-mcp",
+    "crates/lumora-server",
+    "crates/lumora-wasm",
 ]
 default-members = [
-    "crates/forma-core",
-    "crates/forma-lang",
-    "crates/forma-cli",
-    "crates/forma-mcp",
+    "crates/lumora-core",
+    "crates/lumora-lang",
+    "crates/lumora-cli",
+    "crates/lumora-mcp",
 ]
 
 [workspace.package]
