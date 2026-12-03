@@ -13,13 +13,13 @@ Build the binary once:
 cargo build --release
 ```
 
-Add to your MCP client config (Claude Code, Cursor, Codex, Antigravity, etc.) — either zero-install via npm (`lumora-3d`) or pointing directly at the compiled native binary:
+Add to your MCP client config (Claude Code, Cursor, Codex, Antigravity, etc.) — either the WASM build run straight from this repository with `npx`, or the compiled native binary (`"command": "/path/to/lumora-mcp"`):
 ```json
 {
   "mcpServers": {
     "lumora": {
       "command": "npx",
-      "args": ["-y", "-p", "lumora-3d", "lumora-3d-mcp"]
+      "args": ["-y", "-p", "github:rgdexciv/lumora", "lumora-mcp"]
     }
   }
 }

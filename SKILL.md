@@ -10,13 +10,13 @@ Lumora is a lightweight pure-Rust headless 3D modeling engine (~1.7 MB native / 
 ## 1. Choose Your Interface
 
 ### Option A — MCP Server (preferred for iterative modeling)
-Connect `lumora-mcp` (native binary) or `npx -y -p lumora-3d lumora-3d-mcp` (zero-install WASM via npm):
+Connect `lumora-mcp` (native binary) or `npx -y -p github:rgdexciv/lumora lumora-mcp` (WASM build, run straight from the repository):
 ```json
 {
   "mcpServers": {
     "lumora": {
       "command": "npx",
-      "args": ["-y", "-p", "lumora-3d", "lumora-3d-mcp"]
+      "args": ["-y", "-p", "github:rgdexciv/lumora", "lumora-mcp"]
     }
   }
 }
@@ -28,7 +28,7 @@ Exposed tools (4 tools, 789 `o200k` tokens total):
 - `export` — Export to `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.png` (4-view studio), or `.blend` (via optional Blender bridge).
 
 ### Option B — CLI (single-shot Unix pipes)
-Use either the compiled native binary (`lumora`) or the cross-platform npm CLI (`npx -y lumora-3d`):
+Use either the compiled native binary (`lumora`) or the cross-platform WASM CLI (`npx -y github:rgdexciv/lumora`):
 ```bash
 lumora spec                                       # Print ~355-token language reference
 lumora spec --gbnf                                # Print GBNF grammar for constrained decoding

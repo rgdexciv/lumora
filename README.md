@@ -1,172 +1,171 @@
 # Lumora
 
-**A ~1.7 MB native / ~0.8 MB WASM pure-Rust headless 3D polyhedral modeling engine built for AI agents — CLI, WASM, and MCP server.**
+A headless 3D modeling engine for AI agents, written in pure Rust. Agents describe a part in a
+short pipe language; Lumora builds a watertight solid, checks it, and reports back in about a
+hundred tokens.
+
+> **Lumora is a fork of [Forma](https://github.com/wrong-nebula/forma)** by wrong-nebula and
+> contributors, forked at `v0.4.2`. The modeling kernel and language are their work. This fork
+> renames the project, fixes a set of defects and adds tests. See [`NOTICE.md`](NOTICE.md) for
+> attribution and [`CHANGELOG.md`](CHANGELOG.md) for what changed.
 
 <p align="center">
-  <img src="assets/readme_hero.png" alt="Lumora — Pure-Rust Rewrite of Headless Blender for AI Agents" width="100%" />
+  <img src="examples/previews/bolt.png" alt="Four-view preview of a threaded hex bolt, rendered by Lumora" width="420" />
 </p>
 
-Lumora replaces headless Blender's 3D mesh modeling, boolean, and studio-preview workflow for AI agents with a single pure-Rust binary—trading the 953 MB desktop stack and brittle `bpy` scripting for a compact declarative pipe language (`Lumora-Pipe`), semantic edge/face selectors, strict-by-default manifold CSG booleans, transactional snapshots, and a built-in zero-GPU studio renderer.
-
-| Metric | Stock Headless Blender 5.3 (`bpy`) | **Lumora** | Improvement |
-|---|---:|---:|---:|
-| **Cold-Start Eval + GLB Export** | 1,306.8 ms | **16.9 ms** (`5.4 ms` batch flange) | **~77×–89× faster** |
-| **Completion Tokens (12-model avg)** | 294,661 total | **84,551 total** | **3.49× fewer** (up to **15.5×**) |
-| **Pass Rate (12 models / 10 labs)** | 79.1% (`bpy`) | **95.5% – 100%** | **+16.4 pp** |
-| **Binary / Install Footprint** | 953 MB | **~1.7–1.8 MB** native (**~0.8 MB** WASM) | **~530× smaller** |
-| **Peak Memory RSS** | 223 MB | **~6–14 MB** (`6.1 MB` macOS / `13.5 MB` Linux) | **~16×–36× less RAM** |
-| **MCP Tool Schema Budget** | — | **789 `o200k` tokens** (4 tools) | Strictly `< 800` |
-
----
-
-## Features
-
-- **Declarative `Lumora-Pipe` Language:** Chain primitives and ops cleanly (`box | bevel | shell | cut`) with semantic selectors (`vertical`, `top_rim`, `bottom_rim`, `outer_rim`, `top`, `sides`)—zero fragile integer vertex indices.
-- **Fast, Watertight Pure-Rust Kernel:** Double-precision polyhedral mesh kernel (watertight manifold polygons/triangles), BVH-localized booleans with automatic batch chunking & fallback for multi-hole patterns, Link-Condition coplanar mesh simplification, ring-preserving bevels, shell/solidify, crease-aware Catmull-Clark subsurf, `pipe`, `loft` (`segs` 8..128), helical `thread`, `sweep`, `text3d`, and `pattern_linear`/`pattern_radial`.
-- **Spatial Constraints & Queries:** Relational placement (`| on(base)`, `| align(axis, min|center|max, val)`), exact 3D `clearance(a, b)`, 2D `section(part, z)` loop/area queries, and Euler genus (`g`) diagnostics.
-- **Zero-GPU Rendering & Blueprints:** Built-in 4-view (`Front / Right / Top / Iso`) studio PNG renderer with SSAO-lite + depth silhouettes + pure-Rust Deflate compression (`~20–75 KB` PNG in ~4 ms), plus dimensioned 1200×900 vector SVG technical blueprints (`lumora draw`).
-- **Universal Import, Decimation & Export:** Pure-Rust `.glb` (glTF 2.0 Y-up), `.obj`, and `.stl` importers (`load("item.glb")`), topology-preserving QEM mesh decimation (`| decimate(0.5)`), native `.glb` (PBR + LSCM/triplanar UVs), faceted ISO 10303-21 `.step` (watertight planar-face solid; no analytic cylinders/NURBS), `.3mf`, `.stl`, `.obj`, `.svg`, `.png`, and `.blend` (via optional Blender bridge).
-- **Optional Headless Server (`lumora-server`):** Separate opt-in HTTP/1.1 worker crate (`cargo build --release -p lumora-server`, compact static binary, `< 5 MB` scratch `Dockerfile`) with zero impact on the core `lumora` CLI, `lumora-mcp`, or `lumora-3d` npm/WASM bundle.
-
----
-
-## Quickstart
-
-### Option 1 — Zero-Install via npm (Cross-Platform WASM)
-
-```bash
-npx -y lumora-3d eval --strict --out flange.glb --render flange.png --draw flange.svg <<'EOF'
-flange = box(4, 2, 0.4)
-  | mat("brushed_steel", color=(0.55, 0.68, 0.85), metallic=0.9, roughness=0.25)
-  | cut(cyl(0.5, 1))
-  | cut(cyl(0.25, 1), at=[(-1.4,-0.5,0), (-1.4,0.5,0), (1.4,-0.5,0), (1.4,0.5,0)])
-section(flange, 0.0)
-EOF
+```lumora
+head = cyl(0.7, 0.4, segs=6, z0=0)
+shank = thread(0.32, 0.42, 0.16, 6) | align_z0(0.38)
+bolt = head | add(shank)
+  | mat("titanium", color=(0.74, 0.78, 0.84), metallic=0.92, roughness=0.22)
 ```
 
-### Option 2 — Build Native Rust Binary (~1.7–1.8 MB)
+```text
+OK [45.34ms] parts=3
+- bolt: V=1354 F=2704 WT=ok NM=0 B=0 g=0 vol=0.896 bbox=[-0.70,-0.61,0.00]..[0.70,0.61,1.34] size=[1.40,1.21,1.34]
+```
+
+## What it does
+
+- **Pipe language.** `box | bevel | shell | cut`, with selectors such as `vertical`, `top_rim`
+  and `sides` instead of vertex indices. A second, more compact line dialect is also included.
+- **Solid modeling kernel.** Double-precision polyhedral meshes, BVH-accelerated booleans with
+  batching for hole patterns, bevel, shell, solidify, Catmull-Clark subdivision, loft, sweep,
+  helical thread, 3D text, linear and radial patterns, deformers, voxel remesh, decimation.
+- **Checks on every step.** Each result is tested for watertightness, winding, non-manifold
+  edges and volume. In strict mode a script that produces an invalid solid is rolled back.
+- **Spatial queries.** `clearance(a, b)` for the minimum distance between parts, `section(p, z)`
+  for cross-section loops and area, Euler genus for counting through-holes.
+- **Rendering without a GPU.** A software renderer writes a four-view PNG; `draw` writes a
+  dimensioned SVG blueprint.
+- **Import and export.** Reads `.glb`, `.obj`, `.stl`. Writes `.glb` (PBR materials and UVs),
+  faceted `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.png`, and `.blend` through an optional
+  Blender bridge.
+- **Four ways in.** Native CLI, MCP server, JavaScript library on WebAssembly, HTTP server.
+
+## Install
+
+### Build from source
+
+Requires a stable Rust toolchain.
 
 ```bash
 git clone https://github.com/rgdexciv/lumora.git
 cd lumora
 cargo build --release
-./target/release/lumora eval --strict --out flange.glb --render flange.png --draw flange.svg script.lumora
+./target/release/lumora eval --strict --out bolt.glb --render bolt.png examples/bolt.lumora
 ```
 
-<p align="center">
-  <img src="assets/readme_quad_views.png" alt="Built-In Pure-Rust 4-View Studio Renders" width="100%" />
-</p>
+This builds `lumora` (CLI) and `lumora-mcp` (MCP server). The HTTP server is opt-in:
+`cargo build --release -p lumora-server`.
 
----
+### Run the WebAssembly build with Node
 
-## For AI Agents
+The repository is also an npm package with a prebuilt `wasm/lumora.wasm`, so Node 18 or later
+can run it without Rust. It is not published to the npm registry; install it from GitHub:
 
-Lumora is designed for drop-in agent use via **MCP**, **CLI**, **Agent Skills**, or **GBNF constrained decoding**:
+```bash
+npx -y github:rgdexciv/lumora eval --strict --out bolt.glb examples/bolt.lumora
+```
 
-- **LLM Agent Skill:** [`SKILL.md`](SKILL.md)
-- **Machine-readable index:** [`llms.txt`](llms.txt)
-- **Full agent integration guide:** [`AGENTS.md`](AGENTS.md)
-- **Constrained-decoding grammar:** [`grammar/lumora_pipe.gbnf`](grammar/lumora_pipe.gbnf) (`lumora spec --gbnf`)
+## Use
 
-### MCP Server Setup (`lumora-mcp` / `npx -p lumora-3d lumora-3d-mcp`)
+### CLI
 
-Add Lumora's MCP server (4 tools: `eval`, `inspect`, `tx`, `export` — **789 `o200k` tokens** total) to any MCP client:
+```bash
+lumora spec                                        # language reference, about 355 tokens
+lumora eval --strict --out part.glb script.lumora  # build, verify, export
+lumora render --out preview.png script.lumora      # four-view PNG
+lumora draw --out blueprint.svg script.lumora      # dimensioned SVG blueprint
+```
+
+Scripts are read from a file or from stdin. Exit status is `0` on success, `1` on a script
+error, `2` on a usage error and `3` when strict mode rejects the result.
+
+### MCP server
+
+Four tools: `eval`, `inspect`, `tx` (checkpoint, rollback, undo, reset) and `export`.
 
 ```json
 {
   "mcpServers": {
     "lumora": {
       "command": "npx",
-      "args": ["-y", "-p", "lumora-3d", "lumora-3d-mcp"]
+      "args": ["-y", "-p", "github:rgdexciv/lumora", "lumora-mcp"]
     }
   }
 }
 ```
 
-Or invoke directly from any shell-capable agent:
-```bash
-lumora spec                                       # ~355-token language reference
-lumora eval --strict --out out.glb script.lumora   # transactional eval + ~100-tok spatial diff
-lumora render --out preview.png script.lumora      # 4-view studio PNG (~4 ms, zero GPU)
-lumora draw --out blueprint.svg script.lumora      # dimensioned vector engineering blueprint
-```
+To use the native binary instead, set `"command"` to the path of `target/release/lumora-mcp`
+and drop `"args"`.
 
----
-
-## npm Package (`lumora-3d`)
-
-[![npm version](https://img.shields.io/npm/v/lumora-3d?color=7ae08c&label=npm%20lumora-3d)](https://www.npmjs.com/package/lumora-3d)
-
-Install or run Lumora's zero-dependency WebAssembly engine directly from npm ([**npmjs.com/package/lumora-3d**](https://www.npmjs.com/package/lumora-3d)) on macOS, Linux, Windows, or in JavaScript/TypeScript:
-
-```bash
-npm install lumora-3d          # JS/TS ESM + WASM library + CLI + MCP server
-npx -y lumora-3d eval --strict --out part.glb script.lumora
-npx -y -p lumora-3d lumora-3d-mcp  # stdio MCP server
-```
+### JavaScript
 
 ```js
 import { evalPipe, exportMesh, renderPng } from "lumora-3d";
 
-const obs = await evalPipe(`flange = box(4, 2, 0.4) | cut(cyl(0.5, 1))`, { strict: true });
-const glb = await exportMesh(`flange = box(4, 2, 0.4) | cut(cyl(0.5, 1))`, "glb");
-const png = await renderPng(`flange = box(4, 2, 0.4) | cut(cyl(0.5, 1))`, 512);
+const code = `flange = box(4, 2, 0.4) | cut(cyl(0.5, 1))`;
+const obs = await evalPipe(code, { strict: true });   // { ok, text, parts, ... }
+const glb = await exportMesh(code, "glb");            // Uint8Array
+const png = await renderPng(code, 512);               // Uint8Array
 ```
 
----
+### HTTP server
+
+```bash
+LUMORA_BIND=127.0.0.1:8080 lumora-server
+curl -s localhost:8080/v1/eval -d '{"code":"p = box(1,1,1)","format":"glb"}' -o p.glb
+```
+
+Endpoints: `GET /health`, `GET /spec`, `POST /v1/eval`, `POST /v1/process`. Scripts run with
+filesystem import disabled; assets are passed in the request as base64.
+
+### For agents
+
+- [`SKILL.md`](SKILL.md): agent skill with workflow, syntax and verified recipes
+- [`AGENTS.md`](AGENTS.md): integration guide
+- [`llms.txt`](llms.txt): machine-readable index
+- [`grammar/lumora_pipe.gbnf`](grammar/lumora_pipe.gbnf): grammar for constrained decoding
+  (`lumora spec --gbnf`)
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `crates/lumora-core` | Mesh kernel, booleans, modeling ops, importers, exporters, renderer |
+| `crates/lumora-lang` | The two script dialects and the transactional evaluator |
+| `crates/lumora-cli` | `lumora` binary |
+| `crates/lumora-mcp` | `lumora-mcp` stdio MCP server |
+| `crates/lumora-server` | `lumora-server` HTTP service (opt-in) |
+| `crates/lumora-wasm` | C-ABI bridge compiled to `wasm/lumora.wasm` |
+| `bin/`, `lib/`, `wasm/` | npm package: CLI and MCP entry points, JS API, prebuilt WASM |
+| `examples/` | Runnable scripts and their rendered previews |
+| `grammar/` | GBNF grammar for the pipe language |
+| `tests/` | End-to-end smoke test for the npm package |
+| `bench/`, `notebooks/` | Upstream benchmark harness, recorded results and reference meshes |
+| `docs/upstream-research/` | Upstream research and verification reports, unmodified |
+
+## Development
+
+```bash
+cargo test --workspace          # unit, kernel, regression and fuzz tests
+cargo clippy --workspace --all-targets
+npm run build:wasm              # rebuild wasm/lumora.wasm (needs the wasm32-unknown-unknown target)
+npm test                        # end-to-end test of the JS API, CLI and MCP server
+```
+
+The fuzz tests take a few minutes in an unoptimized build; `cargo test --release` is faster.
 
 ## Benchmarks
 
-All models were evaluated head-to-head on stock headless **Blender 5.3.0 (`bpy`)** vs **Lumora (`Lumora-Pipe`)** across 6 cross-category exact-dimension tasks (`flange_plate`, `pipe_tee`, `beveled_enclosure`, `hex_nut`, `subdiv_mug`, `pedestal_bowl`), verified independently with `trimesh` + `scipy` (Chamfer distance, Hausdorff-99, Generalized Winding Number Volumetric IoU, watertight/0-non-manifold checks, and 16-layer planar sliceability).
-
-<p align="center">
-  <img src="assets/readme_benchmarks.png" alt="12-Model Benchmark Results: Lumora vs Stock Blender 5.3" width="100%" />
-</p>
-
-### 1. Cross-Lab Results — 12 Models Across 10 Labs (`low` reasoning)
-
-| Model | `bpy` Pass (P@1 / P@3) | **Lumora Pass (P@1 / P@3)** | `bpy` Tokens (API / Comp) | **Lumora Tokens (API / Comp)** | `bpy` Mean IoU | **Lumora Mean IoU** | Comp Token Reduction |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `anthropic/claude-opus-5.5` | 4/6 · 6/6 | **6/6 · 6/6** | 15,139 / 9,333 | **6,140 / 731** | 0.973 | **0.980** | **12.77×** |
-| `anthropic/claude-haiku-5.5` | 4/6 · 5/6 | **3/6 · 6/6**\* | 36,296 / 25,815 | **18,159 / 8,474** | 0.807 | **0.978** | **3.05×** |
-| `google/gemini-4-neon` | 4/6 · 6/6 | **5/6 · 6/6** | 28,447 / 20,867 | **12,938 / 7,388** | 0.970 | **0.974** | **2.82×** |
-| `google/gemini-4-hydrogen` | 3/6 · 5/6 | **5/6 · 6/6** | 27,794 / 18,297 | **10,157 / 5,020** | 0.818 | **0.989** | **3.64×** |
-| `openai/gpt-6.2-astra` | 4/6 · 6/6 | **4/6 · 6/6** | 9,914 / 5,787 | **6,798 / 950** | 0.970 | **0.978** | **6.09×** |
-| `openai/gpt-6.2-sol` | 4/6 · 6/6 | **4/6 · 6/6** | 10,333 / 6,239 | **7,126 / 1,243** | 0.968 | **0.972** | **5.02×** |
-| `qwen/qwen4-max` | 2/6 · 4/6 | **4/6 · 6/6** | 43,265 / 36,827 | **19,161 / 12,133** | 0.651 | **0.965** | **3.04×** |
-| `z-ai/glm-5.4` | 5/6 · 6/6 | **3/6 · 6/6** | 9,380 / 6,151 | **11,632 / 2,696** | 0.960 | **0.985** | **2.28×** |
-| `x-ai/grok-4.7` | 5/6 · 6/6 | **4/6 · 6/6** | 88,001 / 76,397 | **30,024 / 14,558** | 0.966 | **0.972** | **5.25×** |
-| `deepseek/deepseek-v4.1-flash` | 1/6 · 1/6 | **3/6 · 4/6** | 61,812 / 56,599 | **37,825 / 29,120** | 0.167 | **0.661** | **1.94×** |
-| `tencent/hy4-flash` (`none`) | 1/6 · 1/6 | **3/6 · 5/6** | 52,799 / 22,079 | **10,497 / 1,574** | 0.159 | **0.924** | **14.03×** |
-| `mistralai/mistral-large-4-0`† | 0/1 · 1/1 | **1/1 · 1/1** | 12,666 / 10,270 | **1,331 / 664** | 1.000 | **1.000** | **15.47×** |
-| **Aggregate (67 paired trials)** | **55.2% · 79.1%** | **67.2% · 95.5%** | **395,846 / 294,661** | **171,788 / 84,551** | **0.768** | **0.944** | **3.49×** |
-
-*\*On subsequent v0.2+ ring-preserving bevel fixes, `claude-haiku-5.5` improved to **6/6 (100%) Pass@1** (10,920 API tokens) and all 4 re-tested models hit **24/24 (100%) Pass@2** (`0.980` Mean IoU).*  
-*†Completed 1 paired task (`flange_plate`: 1-shot Lumora vs 3-turn `bpy`) before upstream provider returned HTTP 400.*
-
-### 2. Reasoning-Effort Scaling (`claude-haiku-5.5`, `gpt-6.2-sol`, `gemini-4-hydrogen`, `qwen4-max`)
-
-| Reasoning Level | Paired Tasks | `bpy` Pass@3 | **Lumora Pass@3** | `bpy` API / Cost | **Lumora API / Cost** | `bpy` IoU | **Lumora IoU** | Cost Reduction |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **`none`** | 12 | 83.3% | **91.7%** | 53,812 / \$0.100 | **22,453 / \$0.012** | 0.792 | **0.925** | **8.57×** |
-| **`low`** | 24 | 83.3% | **100.0%** | 117,688 / \$0.402 | **54,603 / \$0.132** | 0.811 | **0.976** | **3.05×** |
-| **`medium`** | 24 | 83.3% | **100.0%** | 178,275 / \$0.693 | **56,488 / \$0.202** | 0.834 | **0.975** | **3.44×** |
-| **`high`** | 24 | 83.3% | **95.8%** | 269,423 / \$1.285 | **80,107 / \$0.326** | 0.864 | **0.941** | **3.95×** |
-
-### 3. Full 12-Task Suite Summary (4 Model Families, 144 Trials)
-
-| Metric | Stock Blender 5.3 (`bpy`) | **Lumora (`Lumora-Pipe`)** | Gain |
-|---|---:|---:|---:|
-| **Pass@1 / Pass@3** | 68.8% / 85.4% | **81.2% / 97.9%** | **+12.5 pp** |
-| **Median Code Tokens (`o200k`)** | 644 | **115** | **5.60× shorter** |
-| **Mean Volumetric IoU** | 0.8421 | **0.9814** | **+0.1393** |
-| **All 12 Canonical Meshes (build + `.glb`)** | ~15,600 ms | **61.2 ms total (`5.1 ms/mesh`)** | **12/12 `WT=ok NM=0`** |
-| **Fuzz & Determinism** | — | **11,000 ops in `2.46 s` (`0.22 ms/op`)** | **0 panics · 0 NaNs · byte-identical `.glb`** |
-
-Full logs and methodology: [`docs/EXTENDED_BENCHMARK_REPORT.md`](docs/EXTENDED_BENCHMARK_REPORT.md) · [`docs/VERIFICATION_REPORT.md`](docs/VERIFICATION_REPORT.md).
-
----
+The upstream project measured Forma `v0.4.2` against headless Blender across twelve language
+models. Those reports are kept, unmodified and under their original name, in
+[`docs/upstream-research/`](docs/upstream-research/), with the raw results in
+[`bench/results/`](bench/results/). They describe the engine this fork started from. They have
+not been re-run against Lumora, so this README does not restate their numbers as its own.
 
 ## License
 
-GNU General Public License v3.0 or later (`GPL-3.0-or-later`) — see [`LICENSE`](LICENSE).
+GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See [`LICENSE`](LICENSE) and
+[`NOTICE.md`](NOTICE.md).

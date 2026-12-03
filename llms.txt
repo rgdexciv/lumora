@@ -5,7 +5,7 @@
 ## Repository Map
 
 - [SKILL.md](SKILL.md): Ready-to-use Agent Skill (`name: lumora`) with 5-step workflow, full syntax cheat sheet, verified recipes, and troubleshooting
-- [README.md](README.md): Overview, quickstart, npm/CLI/MCP usage, and full 12-model / 10-lab benchmarks
+- [README.md](README.md): Overview, install, CLI/MCP/JS/HTTP usage, and repository layout
 - [AGENTS.md](AGENTS.md): Step-by-step integration guide for AI agents (MCP, CLI, constrained decoding, feedback loop)
 - [grammar/lumora_pipe.gbnf](grammar/lumora_pipe.gbnf): Formal GBNF grammar for zero-syntax-error constrained decoding (llama.cpp, vLLM, XGrammar)
 - [crates/lumora-core](crates/lumora-core): Pure-Rust double-precision polyhedral mesh kernel, BVH booleans, bevel, shell, subsurf, loft, thread, sweep, text3d, spatial queries, pure-Rust PNG/SVG renderer, GLB/faceted STEP/3MF/STL/OBJ exporters
@@ -13,9 +13,11 @@
 - [crates/lumora-cli](crates/lumora-cli): `lumora` CLI (`eval`, `render`, `draw`, `spec`)
 - [crates/lumora-mcp](crates/lumora-mcp): `lumora-mcp` stdio JSON-RPC 2.0 MCP server (4 tools, 789 o200k tokens)
 - [crates/lumora-server](crates/lumora-server): Zero-dependency multi-threaded HTTP/1.1 headless microservice (`/health`, `/spec`, `/v1/eval`, `/v1/process`) + `Dockerfile`
-- [crates/lumora-wasm](crates/lumora-wasm): Zero-dependency WebAssembly core (`wasm/lumora.wasm`, powers `lumora-3d` on npm)
-- [docs/VERIFICATION_REPORT.md](docs/VERIFICATION_REPORT.md): Independent geometric, slicer, Blender import, fuzz, and MCP verification
-- [docs/EXTENDED_BENCHMARK_REPORT.md](docs/EXTENDED_BENCHMARK_REPORT.md): Full 12-model / 10-lab cross-lab & reasoning-effort scaling study
+- [crates/lumora-wasm](crates/lumora-wasm): Zero-dependency WebAssembly core (`wasm/lumora.wasm`, loaded by `lib/index.mjs` and the `bin/` entry points)
+- [examples/](examples): Runnable `.lumora` scripts with rendered previews
+- [NOTICE.md](NOTICE.md): Fork origin and attribution (Lumora is a fork of Forma)
+- [docs/upstream-research/VERIFICATION_REPORT.md](docs/upstream-research/VERIFICATION_REPORT.md): Upstream Forma verification report (geometry, slicer, Blender import, fuzz, MCP)
+- [docs/upstream-research/EXTENDED_BENCHMARK_REPORT.md](docs/upstream-research/EXTENDED_BENCHMARK_REPORT.md): Upstream Forma 12-model / 10-lab benchmark study
 
 ## Quick Commands
 
