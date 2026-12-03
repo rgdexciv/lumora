@@ -15,7 +15,7 @@
 - [crates/lumora-server](crates/lumora-server): Zero-dependency multi-threaded HTTP/1.1 headless microservice (`/health`, `/spec`, `/v1/eval`, `/v1/process`) + `Dockerfile`
 - [crates/lumora-wasm](crates/lumora-wasm): Zero-dependency WebAssembly core (`wasm/lumora.wasm`, loaded by `lib/index.mjs` and the `bin/` entry points)
 - [examples/](examples): Runnable `.lumora` scripts with rendered previews
-- [NOTICE.md](NOTICE.md): Fork origin and attribution (Lumora is a fork of Forma)
+- [NOTICE.md](NOTICE.md): Attribution, license and list of modifications
 - [docs/upstream-research/VERIFICATION_REPORT.md](docs/upstream-research/VERIFICATION_REPORT.md): Upstream Forma verification report (geometry, slicer, Blender import, fuzz, MCP)
 - [docs/upstream-research/EXTENDED_BENCHMARK_REPORT.md](docs/upstream-research/EXTENDED_BENCHMARK_REPORT.md): Upstream Forma 12-model / 10-lab benchmark study
 

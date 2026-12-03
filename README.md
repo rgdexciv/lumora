@@ -4,11 +4,6 @@ A headless 3D modeling engine for AI agents, written in pure Rust. Agents descri
 short pipe language; Lumora builds a watertight solid, checks it, and reports back in about a
 hundred tokens.
 
-> **Lumora is a fork of [Forma](https://github.com/wrong-nebula/forma)** by wrong-nebula and
-> contributors, forked at `v0.4.2`. The modeling kernel and language are their work. This fork
-> renames the project, fixes a set of defects and adds tests. See [`NOTICE.md`](NOTICE.md) for
-> attribution and [`CHANGELOG.md`](CHANGELOG.md) for what changed.
-
 <p align="center">
   <img src="examples/previews/bolt.png" alt="Four-view preview of a threaded hex bolt, rendered by Lumora" width="420" />
 </p>
